@@ -1,0 +1,47 @@
+---
+title: "Jupiter for AI Agents"
+description: "Connect your AI agent to Jupiter's APIs and documentation."
+sidebarTitle: "Overview"
+---
+
+Jupiter's APIs are built for AI agents: no RPC, clean JSON, and simple REST. Whether your agent runs locally or on a hosted platform, there is a way to connect it to Jupiter.
+
+## Pick the right tool
+
+The best integration path depends on where your agent runs and what it needs to do.
+
+| Goal | Local | Hosted |
+| :-- | :-- | :-- |
+| **Read the docs** | Skills + llms.txt | Docs MCP + llms.txt |
+| **Execute operations** | CLI | Jupiter MCP |
+
+- **Local agents** (Claude Code, Cursor, Codex) have shell access, can install packages, and run commands. The CLI + Skills combination fits naturally into these environments.
+- **Hosted agents** (ChatGPT, Claude.ai) cannot install tools or execute shell commands. MCP exposes Jupiter's capabilities as a network service that any agent can discover and call without prior setup.
+
+## Read the docs
+
+For agents that need to discover and understand Jupiter's APIs before writing code or taking action.
+
+<Columns cols={2}>
+  <Card title="llms.txt" href="/ai/llms-txt">
+    LLM-optimised documentation index. Works everywhere, no setup required.
+  </Card>
+
+  <Card title="Docs MCP" href="/ai/mcp">
+    Search and query Jupiter docs via Model Context Protocol. For agents without filesystem access.
+  </Card>
+</Columns>
+
+## Execute operations
+
+For agents that interact with Jupiter directly: swap tokens, check prices, place orders.
+
+<Columns cols={2}>
+  <Card title="Jupiter CLI" href="/ai/cli">
+    Trade from your terminal, Telegram, or through AI agents. Non-interactive, JSON-native, designed for both humans and LLMs.
+  </Card>
+
+  <Card title="Jupiter Trading MCP" href="https://developers.jup.ag/docs/ai/trading-mcp">
+    Execute Jupiter operations via MCP from any client. Swap, trade, lend, and read positions.
+  </Card>
+</Columns>

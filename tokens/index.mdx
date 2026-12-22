@@ -1,0 +1,124 @@
+---
+title: "Solana Token API"
+description: "Search, verify, and inspect Solana token metadata, trust signals, and market data with one request."
+sidebarTitle: "Overview"
+---
+
+Jupiter's Solana Token API is a REST endpoint at `https://api.jup.ag/tokens/v2` that returns everything an application needs to display and vet a token. One `GET /search` request by name, symbol, or mint address gives you metadata, verification status, Organic Score, audit flags, and trading statistics.
+
+## What it returns
+
+- **Metadata** -- name, symbol, icon, decimals, mint address, token program, and project links.
+- **Trust signals** -- Jupiter verification status, [Organic Score](#organic-score), and audit flags such as mint authority, freeze authority, and top-holder concentration.
+- **Market data** -- USD price, market cap, fully diluted valuation, liquidity, holder count, and buy and sell statistics across 5 minutes, 1 hour, 6 hours, and 24 hours.
+
+The API answers without a key for testing, and one API key covers every Jupiter API.
+
+## Quick start
+
+Search for JUP by symbol. No API key is required:
+
+```bash Request
+curl "https://api.jup.ag/tokens/v2/search?query=JUP"
+```
+
+```json Response (trimmed)
+[
+  {
+    "id": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+    "name": "Jupiter",
+    "symbol": "JUP",
+    "icon": "https://static.jup.ag/jup/icon.png",
+    "decimals": 6,
+    "isVerified": true,
+    "organicScore": 98.46,
+    "organicScoreLabel": "high",
+    "usdPrice": 0.3259,
+    "mcap": 1082025274.94,
+    "liquidity": 5789723.04,
+    "holderCount": 838275,
+    "audit": {
+      "mintAuthorityDisabled": true,
+      "freezeAuthorityDisabled": true,
+      "topHoldersPercentage": 15.46
+    },
+    "tags": ["verified", "community", "strict"],
+    "stats24h": { "priceChange": -2.1, "numBuys": 10234, "numSells": 9876 }
+  }
+]
+```
+
+The same endpoint can resolve a batch of known mints: comma-separate up to 100 mint addresses in `query`.
+
+<Tip>
+  Keyless requests are limited to 0.5 requests per second. For production, pass an API key in the `x-api-key` header. See [Rate Limits](/portal/rate-limits).
+</Tip>
+
+## Supported tokens and lookups
+
+Token objects carry `tokenProgram`, so both SPL Token and Token-2022 mints are returned. Four endpoints cover the ways an application looks tokens up:
+
+| Lookup | Endpoint | Returns |
+| --- | --- | --- |
+| By name, symbol, or mint | `GET /search` | Closest matches for a name or symbol (20 by default), or the exact tokens for up to 100 comma-separated mints |
+| By tag | `GET /tag` | Every token carrying a tag: `verified`, `lst`, or `stocks` |
+| By category | `GET /{category}/{interval}` | Top tokens by `toporganicscore`, `toptraded`, or `toptrending` over `5m`, `1h`, `6h`, or `24h` |
+| By recency | `GET /recent` | Tokens ordered by the time their first pool was created |
+
+Every endpoint returns the same token object, so one display component works for search results, tag lists, and category rankings.
+
+## Verification
+
+Jupiter categorises tokens into trust levels based on trading activity, social presence, and community review:
+
+| Level | Meaning | When to use |
+| --- | --- | --- |
+| **Verified** | Passed Jupiter's verification process. Legitimate project with real activity. | Safe to display prominently. |
+| **Unverified** | Not yet reviewed or does not meet criteria. May still be legitimate. | Display with caution indicators. |
+| **Banned** | Flagged as malicious, scam, or misleading. | Do not display or warn users. |
+
+Check the `isVerified` field in the API response. Use `audit.isSus` as an additional signal for suspicious tokens. `audit.isSus` is only present when a token has been flagged, so check for the field's presence rather than its value.
+
+Projects submit tokens for verification on [Jupiter VRFD](https://verified.jup.ag) for free, or programmatically through the [Express Verification API](https://developers.jup.ag/docs/tokens/verification.md), which costs 1000 JUP per submission.
+
+## Organic Score
+
+Organic Score (0-100) measures how genuine a token's trading activity is, filtering out bots, snipers, and copy-trading tools so you can find the signal within the noise. The system identifies non-organic wallets and treats the remaining activity as organic.
+
+The score combines four organic signals: organic volume, organic holders, organic traders, and organic buyers.
+
+A few things to keep in mind when using it:
+
+- **It is relative, not absolute.** Scores are normalised against the rest of the ecosystem. The score says a token is more organic than another, not that it has a specific amount of organic activity.
+- **Early growth counts most.** Going from 10 organic buyers to 100 moves the score far more than going from 10,000 to 10,100.
+- **Prefer the raw score over the label.** Each token also has an `organicScoreLabel` of `high`, `medium`, or `low`, but these buckets are wide: two tokens can both be `medium` and behave very differently. For filtering, use the raw `organicScore`.
+
+## Prices
+
+Every token object carries `usdPrice`, `mcap`, `fdv`, and `liquidity`, plus price, volume, holder, and liquidity changes in each `stats` interval, so a token page needs no second call. For pricing alone, such as valuing a wallet's holdings across up to 50 mints, use the [Price API](/price) instead.
+
+## Typical integrations
+
+<Columns cols={2}>
+  <Card title="Wallets and token selectors" href="https://developers.jup.ag/docs/guides/how-to-get-token-information">
+    Search for the token picker, use `isVerified` and `audit` to warn users, and one batched `/search` call to resolve the mints in a wallet.
+  </Card>
+
+  <Card title="Trading terminals and discovery" href="https://developers.jup.ag/docs/api-reference/tokens/category">
+    Category rankings for trending and top-traded lists, `/recent` for new launches, and the `stats` intervals for movers.
+  </Card>
+
+  <Card title="Launchpads and token projects" href="https://developers.jup.ag/docs/tokens/verification">
+    Submit new tokens for verification and metadata updates through the Express Verification API.
+  </Card>
+
+  <Card title="Analytics and AI agents" href="/ai/cli">
+    Use Organic Score, holder and volume statistics for screening, keyless calls for prototyping, and a Markdown version of this page at `.md`.
+  </Card>
+</Columns>
+
+## Learn more
+
+- [Token Information](https://developers.jup.ag/docs/tokens/token-information.md) for the full response schema and field reference
+- [Express Verification](https://developers.jup.ag/docs/tokens/verification.md) to submit tokens for verification via API
+- [Get Token Information guide](https://developers.jup.ag/docs/guides/how-to-get-token-information.md) for a step-by-step integration tutorial

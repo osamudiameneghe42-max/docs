@@ -1,0 +1,156 @@
+---
+title: "Solana Swap API"
+description: "Jupiter's REST API for swapping tokens on Solana, served at https://api.jup.ag/swap/v2."
+sidebarTitle: "Overview"
+---
+
+The Swap API is Jupiter's REST API for swapping tokens on Solana. It is served at `https://api.jup.ag/swap/v2` and supports two integration paths: the Meta-Aggregator for managed execution, and the Router for full transaction control.
+
+## Integration paths
+
+<Columns cols={2}>
+  <Card title="Meta-Aggregator" icon="wand-magic-sparkles" href="/swap/order-and-execute">
+    All routers compete for the best price. Sign the assembled transaction and let Jupiter land it for you.
+  </Card>
+
+  <Card title="Router" icon="screwdriver-wrench" href="/swap/build">
+    Get raw instructions from Metis onchain routing. Build, customize, and submit transactions yourself.
+  </Card>
+</Columns>
+
+### Choosing a path
+
+|  | Meta-Aggregator | Router |
+| --- | --- | --- |
+| **Endpoints** | `/order` + `/execute` | `/build` + your own RPC or `/submit` |
+| **Returns** | Assembled transaction | Raw swap instructions |
+| **Routers** | All (Metis, JupiterZ, Dflow, OKX) | Metis only |
+| **Best for** | Most integrations | Custom transactions, CPI, composability |
+| **Transaction landing** | Managed via `/execute` | Self-managed or via `/submit` |
+| **Swap fees** | Jupiter platform fee | No Jupiter swap fee |
+| **Transaction modification** | No | Full control |
+
+Start with the Meta-Aggregator. Only use the Router when you need to modify the transaction.
+
+## Quick start
+
+Get a quote for 0.1 SOL to USDC. No API key or wallet is needed for a quote:
+
+```bash
+curl "https://api.jup.ag/swap/v2/order?inputMint=So11111111111111111111111111111111111111112&outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&amount=100000000"
+```
+
+```json Response (quote only)
+{
+  "router": "metis",
+  "inAmount": "100000000",
+  "outAmount": "11680143",
+  "feeBps": 2,
+  "transaction": null
+}
+```
+
+Without `taker`, `/order` returns the quote only. Add `taker=<wallet>` to receive the transaction, sign it, and POST to `/execute`.
+
+<Tip>
+  Keyless requests are limited to 0.5 requests per second. For production, pass an API key in the `x-api-key` header. See [Rate Limits](/portal/rate-limits).
+</Tip>
+
+## Endpoints
+
+All requests go to `https://api.jup.ag/swap/v2`.
+
+### Meta-Aggregator
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET | `/swap/v2/order` | Get a quote and assembled transaction |
+| POST | `/swap/v2/execute` | Execute a signed `/order` transaction |
+
+### Router
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET | `/swap/v2/build` | Get a quote and raw swap instructions |
+| POST | `https://tx.jup.ag` | Submit any signed transaction through Jupiter's infrastructure |
+
+## Routing engines
+
+Jupiter combines multiple routing engines and selects the best execution price:
+
+| Engine | Role | Availability |
+| --- | --- | --- |
+| **Metis** | Onchain routing across Solana DEXes | Meta-Aggregator + Router |
+| **JupiterZ** | RFQ market makers competing off-chain | Meta-Aggregator only |
+| **Dflow** | Third-party on-chain router | Meta-Aggregator only |
+| **OKX** | Third-party OKX liquidity | Meta-Aggregator only |
+
+A self-learning mechanism automatically sidelines underperforming sources. JupiterZ market makers often beat onchain routing by 5 to 20 bps on major pairs.
+
+<Note>
+  JupiterZ (RFQ) is not available on the Router path. A market maker's last-look execution rights require controlled transaction handling, so `/order` transactions cannot be modified after they are returned.
+</Note>
+
+## Why integrate the Swap API
+
+<Columns cols={2}>
+  <Card title="Routers compete on every order" icon="trophy">
+    Metis, JupiterZ, Dflow, and OKX compete on every `/order`. A self-learning mechanism sidelines underperforming sources.
+  </Card>
+
+  <Card title="Managed execution" icon="rocket">
+    `/execute` lands the transaction with the priority fee set for you and confirmation polling built in.
+  </Card>
+
+  <Card title="Gasless swaps" icon="bolt" href="https://developers.jup.ag/docs/swap/advanced/gasless">
+    Users without SOL can still swap. Jupiter sponsors gas automatically on eligible trades.
+  </Card>
+
+  <Card title="Full control when you need it" icon="sliders" href="/swap/build">
+    `/build` returns raw instructions for CPI, custom instructions, and your own landing pipeline.
+  </Card>
+
+  <Card title="Transparent fees" icon="receipt">
+    Every `/order` response shows `feeBps` and `feeMint`. Platform fees range from 0 bps on pegged assets to 10 bps on most pairs.
+  </Card>
+
+  <Card title="The infrastructure behind jup.ag" icon="globe">
+    The same routing and landing pipeline serves Jupiter's own frontend.
+  </Card>
+</Columns>
+
+## Typical integrations
+
+- **Wallets, exchanges, and trading terminals**: Use `/order` and `/execute` for best price with managed landing.
+- **Trading bots**: Use `/order` with fixed `slippageBps` for deterministic behavior, or `/build` to control compute units.
+- **AI agents**: Keyless calls for prototyping, the Jupiter CLI, the [MCP server](/ai/mcp), and a Markdown version of every page at `.md`.
+- **Protocols and programs**: Compose swaps into your own transactions with `/build`, including CPI.
+- **Integrators earning fees**: Use the Referral Program for fees on `/order` or platform fees on `/build`.
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="Should I use the Meta-Aggregator or the Router?">
+    Start with the Meta-Aggregator (`/order` and `/execute`). All routing engines compete, including JupiterZ market makers, so it returns the best price. Use the Router (`/build`) only when you must modify the transaction: adding your own instructions, calling the swap through CPI, or sending it through your own landing pipeline.
+  </Accordion>
+
+  <Accordion title="Do I need my own Solana RPC node?">
+    Not for the Meta-Aggregator. `/order` builds the transaction and `/execute` lands it, so you only sign. On the Router, you compile and send the transaction yourself through your own RPC, or through `/submit`, Jupiter's landing endpoint, which also removes the need for an RPC.
+  </Accordion>
+
+  <Accordion title="What fees does Jupiter charge?">
+    `/order` includes a platform fee that depends on the token pair: 0 bps when buying Jupiter tokens or swapping pegged assets, 2 bps SOL to stablecoin, 5 bps liquid staking token to stablecoin, 10 bps for everything else, and 50 bps on tokens less than 24 hours old. The fee is deducted from the quote and shown in `feeBps`, `platformFee`, and `feeMint`. `/build` has no Jupiter swap fee.
+  </Accordion>
+
+  <Accordion title="How do I get a quote without executing a swap?">
+    Call `GET /order` without `taker`. The response contains the full quote (`inAmount`, `outAmount`, `router`, `feeBps`, price impact) and `transaction: null`. This replaces the V1 `/quote` endpoint for price checks.
+  </Accordion>
+
+  <Accordion title="How are slippage and failed swaps handled?">
+    On `/order`, the Real-Time Slippage Estimator (RTSE) sets the slippage for each swap from token category, recent slippage data, and live failure rates. On `/build`, pass `slippageBps=rtse` to opt in, or a fixed value such as `50`.
+  </Accordion>
+
+  <Accordion title="Can users swap without holding SOL for gas?">
+    Yes, on `/order`. Three sources can make a swap gasless: Jupiter sponsors gas automatically when the taker has low SOL on an eligible trade, a JupiterZ market maker pays the fees on its own quote, or you sponsor gas by passing a `payer` wallet.
+  </Accordion>
+</AccordionGroup>

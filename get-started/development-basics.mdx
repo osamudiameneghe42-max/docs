@@ -1,0 +1,74 @@
+---
+title: "Development Basics"
+description: "Solana fundamentals for Jupiter developers – accounts, programs, transactions, priority fees, and how the Swap API simplifies it all"
+sidebarTitle: "Development Basics"
+---
+
+Solana uses an account-based architecture where data is stored in accounts and mutated by programs (smart contracts). This page covers the concepts you need to work effectively with Jupiter.
+
+<Tip>
+  Jupiter is deployed on Solana mainnet only.
+</Tip>
+
+## Core concepts
+
+- [**Programs**](https://solana.com/docs/core/programs) – Executable code deployed on-chain. They define instructions, process transactions, and interact with accounts.
+- [**Accounts**](https://solana.com/docs/core/accounts) – Store data on-chain. Mutable by their owning program.
+- [**Instructions**](https://solana.com/docs/core/transactions#instruction) – Defined by programs, similar to API endpoints.
+- [**Transactions**](https://solana.com/docs/core/transactions#transaction) – Bundles of one or more instructions sent to the network.
+
+<Note>
+  See the official Solana docs for [Web3.js](https://solana.com/docs/clients/javascript) and [Rust client](https://solana.com/docs/clients/rust) libraries.
+</Note>
+
+## Interacting with Jupiter
+
+| Method | Description |
+| :-- | :-- |
+| [Swap API](/swap/order-and-execute) | Get an order, sign, and submit. |
+| [Cross Program Invocation (CPI)](https://solana.com/docs/core/cpi) | Call Jupiter Swap from your on-chain program. Recommended since the Loosen CPI restriction feature. |
+| Flash Fill | Alternative to CPI using Versioned Transactions and Address Lookup Tables to reduce account size. |
+
+<Tip>
+  The [Swap API's order and execute path](/swap/order-and-execute) handles transaction building, sending, priority fees, and compute optimisation for you. No RPC required.
+</Tip>
+
+## Transaction fundamentals
+
+### Priority fees
+
+An optional fee to improve transaction landing speed. A higher priority fee places your transaction higher in the execution queue.
+
+**Priority Fee** = Compute Budget x Compute Unit Price (excluding the 5,000 lamport base fee).
+
+| Term | Description |
+| :-- | :-- |
+| Global Priority Fee | Fee estimation across the entire network |
+| Local Fee Market | Fee estimation for a specific writable account (hot account) |
+| Compute Budget | How much compute the transaction is expected to consume |
+| Compute Unit Price | Micro-lamports per compute unit |
+
+<Note>
+  Overpaying priority fees drives up costs across the network over time. Estimate appropriately rather than always bidding high.
+</Note>
+
+### Compute units
+
+Compute Units (CU) measure the resources a transaction needs. The Solana runtime caps transactions at 1.4M CU, with a default of 200K CU per instruction. You can set a custom limit with `SetComputeUnitLimit`.
+
+### Slippage
+
+A threshold (percentage or bps) that causes the transaction to fail if the actual output falls below the quoted amount by that margin. Tighter slippage protects against price movement but makes landing harder.
+
+### Transaction broadcasting
+
+Transactions reach the network via:
+
+1. Standard RPCs
+2. RPCs with Stake-Weighted Quality of Service (SWQoS)
+3. Jito RPC
+
+## What is next?
+
+- [Swap API](/swap) – learn how to fetch quotes and execute swaps.
+- [Environment Setup](/get-started/environment-setup) – return to the environment setup guide if you haven't configured your wallet or RPC yet.

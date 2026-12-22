@@ -1,0 +1,170 @@
+---
+title: "Prediction Markets"
+description: "Discover events, read prices, trade YES/NO contracts, and claim payouts on Solana prediction markets."
+sidebarTitle: "Overview"
+---
+
+Jupiter's Prediction Market API is a REST endpoint at `https://api.jup.ag/prediction/v1` for prediction markets on Solana. A prediction market lets people trade on the outcome of a real-world event: each market has a YES and a NO side, a contract on the winning side pays \$1, and the price of a contract reflects the probability the market gives that outcome.
+
+The API covers the whole life of a trade: discover events and markets, build buy and sell orders as unsigned Solana transactions, track positions and P&L, and claim payouts.
+
+<Note>
+  The Prediction Market API is currently in beta and subject to breaking changes. If you have any feedback, please reach out in [Discord](https://discord.gg/jup).
+</Note>
+
+## Quick start
+
+List one trending event with its markets. No API key is needed:
+
+```bash Request
+curl "https://api.jup.ag/prediction/v1/events?filter=trending&includeMarkets=true&start=0&end=1"
+```
+
+```json Response (trimmed)
+{
+  "data": [
+    {
+      "eventId": "POLY-45915",
+      "category": "politics",
+      "metadata": { "title": "Brazil Presidential Election" },
+      "markets": [
+        {
+          "marketId": "POLY-601826",
+          "title": "Flavio Bolsonaro",
+          "status": "open",
+          "pricing": {
+            "buyYesPriceUsd": 850000,
+            "sellYesPriceUsd": 849000,
+            "buyNoPriceUsd": 151000,
+            "sellNoPriceUsd": 150000
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Prices are in micro USD: `850000` is \$0.85, an implied probability of 85% for YES. Take a `marketId` from the response into `POST /orders` to build a buy order.
+
+<Tip>
+  Keyless requests are limited to 0.5 requests per second. For production, pass an API key in the `x-api-key` header. See [Rate Limits](/portal/rate-limits).
+</Tip>
+
+## What prediction markets are
+
+A prediction market is a market on the outcome of a real-world occurrence, such as an election result, a match score, or a token price at a date. On Jupiter every market is binary:
+
+- **Two outcomes.** Each market has a YES side and a NO side. An event groups one or more markets.
+- \*\*Contracts pay \$1.\*\* A contract on the winning side is worth \$1 at settlement; a contract on the losing side is worth nothing.
+- **Price is probability.** A YES price of \$0.70 means the market gives the outcome a 70% chance, and YES plus NO prices add up to about \$1.
+- **Settlement is final.** When the event resolves, the result is recorded onchain, winning positions become claimable, and payouts come from the vault with no claim fee.
+
+## What the API does
+
+| Area | Endpoints | Documentation |
+| --- | --- | --- |
+| Discover events and markets | `GET /events`, `GET /events/search`, `GET /events/{eventId}`, `GET /events/{eventId}/markets`, `GET /markets/{marketId}` | [Events & Markets](https://developers.jup.ag/docs/prediction/events-and-markets.md) |
+| Read prices and depth | `GET /orderbook/{marketId}`, `GET /trading-status` | [Events & Markets](https://developers.jup.ag/docs/prediction/events-and-markets.md) |
+| Open positions | `POST /orders`, `POST /execute` | [Open Positions](https://developers.jup.ag/docs/prediction/open-positions.md) |
+| Manage positions | `DELETE /positions/{positionPubkey}`, `DELETE /positions` | [Manage Positions](https://developers.jup.ag/docs/prediction/manage-positions.md) |
+| Track activity | `GET /positions`, `GET /history` | [Position Data & History](https://developers.jup.ag/docs/prediction/position-data.md) |
+| Claim payouts | `POST /positions/{positionPubkey}/claim` | [Claim Payouts](https://developers.jup.ag/docs/prediction/claim-payouts.md) |
+| Social features | `GET /profiles/{ownerPubkey}`, `GET /leaderboards` | [Social Features](https://developers.jup.ag/docs/prediction/social-features.md) |
+
+## How a trade works
+
+<Steps>
+  <Step title="Discover an event">
+    `GET /events` with `category`, `filter`, or `tags`, or `GET /events/search?query=` for a keyword. Each event carries a `markets[]` array; pick the `marketId` of the outcome the user is trading.
+  </Step>
+  <Step title="Read the price">
+    `GET /markets/{marketId}` returns fresh buy and sell prices in micro USD. Re-fetch right before ordering; `GET /orderbook/{marketId}` shows how much size fills near that price.
+  </Step>
+  <Step title="Build the order">
+    `POST /orders` with `ownerPubkey`, `marketId`, `isYes`, `isBuy: true`, `depositAmount`, and `depositMint` (JupUSD or USDC). The minimum order is \$5. The response is an unsigned Solana transaction.
+  </Step>
+  <Step title="Sign and execute">
+    Sign the transaction with the user's wallet and submit it, either to `POST /execute` with the build's `execution.context` or through your own RPC. Jupiter's keeper network fills the order on the underlying market.
+  </Step>
+  <Step title="Track the position">
+    `GET /orders/status/{orderPubkey}` reports `created`, `partiallyfilled`, `filled`, or `failed`; `GET /positions?ownerPubkey=` returns contracts held, cost basis, mark-to-market value, and P&L.
+  </Step>
+  <Step title="Sell or claim">
+    Sell before resolution with `DELETE /positions/{positionPubkey}`, or hold to settlement and call `POST /positions/{positionPubkey}/claim` to receive \$1 per winning contract.
+  </Step>
+</Steps>
+
+## Typical integrations
+
+<Columns cols={2}>
+  <Card title="Trading apps and wallets" href="https://developers.jup.ag/docs/guides/how-to-build-a-prediction-market-app-on-solana.md">
+    Event discovery, order building, and position tracking behind your own interface, with the user signing in their wallet.
+  </Card>
+
+  <Card title="Bots and market participants" href="https://developers.jup.ag/docs/prediction/events-and-markets.md">
+    Orderbook depth, trading status, and order status polling for automated strategies.
+  </Card>
+
+  <Card title="Dashboards and social products" href="https://developers.jup.ag/docs/prediction/social-features.md">
+    Profiles, P&L history, leaderboards, and the global trade feed.
+  </Card>
+
+  <Card title="Short-term BTC markets" href="https://developers.jup.ag/docs/prediction/forecast.md">
+    Jupiter Forecast's 15-minute BTC up/down rounds, tradable through the Prediction API or directly as tokens through the Swap API.
+  </Card>
+</Columns>
+
+## Geographical restrictions
+
+United States and South Korea IPs are restricted from accessing the Prediction Market API. If you have any questions, reach out in Discord or Telegram.
+
+## Key concepts
+
+### Contract value
+
+Each contract represents a claim to \*\*\$1 if correct\*\*. Buying YES at \$0.70 and winning returns \$0.30 of profit per contract. Losing contracts expire worthless.
+
+### Fractional contracts
+
+Contracts are fractional. Every quantity comes in three forms:
+
+- `*Micro` -- exact amount in micro-contracts as a string, where `1000000` equals 1 contract. Use this for math.
+- `*Decimal` -- exact amount as a decimal string for display.
+- Legacy whole-contract field -- floored to a whole number. Do not use this for accounting.
+
+<Warning>
+  `*Micro` values are returned as strings and can exceed JavaScript's safe-integer range. Parse them with `BigInt` or a decimal library, never `parseFloat` or `Number`.
+</Warning>
+
+### Fees
+
+Fees apply only to executed trades. There are no fees on claims. The fee depends on the contract price, trade size, and uncertainty: trades priced closer to \$0.50 have slightly higher fees. Fees are rounded up to the nearest cent.
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="How do I query active prediction market orders via API?">
+    Call `GET /orders?ownerPubkey=&lt;wallet&gt;` to list a wallet's orders with status, filled contracts, average fill price, and fees. For a single order, `GET /orders/status/{orderPubkey}` returns the status alone.
+  </Accordion>
+
+  <Accordion title="How does a trade reach the blockchain?">
+    The API never holds keys. `POST /orders` returns an unsigned Solana transaction; your application signs it with the user's wallet and submits it through `POST /execute` or your own RPC. Jupiter's keeper network then fills the order.
+  </Accordion>
+
+  <Accordion title="Can users close positions before an event resolves?">
+    Yes, while the market is `open`. `DELETE /positions/{positionPubkey}` builds a sell transaction; sign and submit it like a buy. Sales are executed trades, so the trading fee applies.
+  </Accordion>
+
+  <Accordion title="How are contract quantities represented?">
+    Contracts are fractional. Use `*Micro` fields for math, `*Decimal` for display, and avoid the legacy whole-number field for accounting. See [Fractional Contracts](#fractional-contracts).
+  </Accordion>
+
+  <Accordion title="How do winners get paid?">
+    When an event resolves, winning positions become `claimable`. `POST /positions/{positionPubkey}/claim` builds the claim transaction, which pays \$1 per contract from the vault with no claim fee.
+  </Accordion>
+
+  <Accordion title="Do I need an API key?">
+    Not to explore: keyless requests work at 0.5 requests per second. For production, pass an API key in the `x-api-key` header; one key covers every Jupiter API.
+  </Accordion>
+</AccordionGroup>

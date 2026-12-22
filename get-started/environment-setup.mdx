@@ -1,0 +1,71 @@
+---
+title: "Environment Setup"
+description: "Install required libraries, configure an RPC connection, and set up a development wallet"
+sidebarTitle: "Environment Setup"
+---
+
+Before you start building with Jupiter, make sure your environment is ready with the right libraries, an RPC endpoint, and a development wallet.
+
+## Libraries
+
+Install `@solana/web3.js` (v1) for transaction handling and `@solana/spl-token` for SPL token operations:
+
+```bash
+npm install @solana/web3.js@1 @solana/spl-token bs58
+```
+
+<Note>
+  This documentation uses `@solana/web3.js` v1. Version 2 has a different API for transaction handling. [Development Basics](/get-started/development-basics) covers the Solana concepts the guides assume.
+</Note>
+
+## RPC connection
+
+Create a connection to Solana mainnet using `@solana/web3.js`:
+
+```javascript
+import { Connection } from '@solana/web3.js';
+
+const connection = new Connection('https://api.mainnet-beta.solana.com');
+```
+
+<Note>
+  Solana provides a default RPC endpoint, but as your application grows, use a dedicated provider like [Helius](https://helius.dev/) or [Triton](https://triton.one/).
+</Note>
+
+## Development wallet
+
+You need a funded wallet to sign transactions. Use a `.env` file or the Solana CLI keyfile, depending on your workflow.
+
+<Warning>
+  Never hardcode private keys in source code. Use environment variables or the Solana CLI keyfile. The same applies to the API key you pass in `x-api-key`.
+</Warning>
+
+### Option 1: Environment variable with `dotenv`
+
+Store your private key in a `.env` file and load it with `dotenv`:
+
+```javascript
+import { Keypair } from '@solana/web3.js';
+import bs58 from 'bs58';
+import 'dotenv/config';
+
+const wallet = Keypair.fromSecretKey(bs58.decode(process.env.PRIVATE_KEY));
+```
+
+### Option 2: Solana CLI keyfile
+
+If you already have a wallet created with the Solana CLI, load it directly from the JSON keypair file:
+
+```javascript
+import { Keypair } from '@solana/web3.js';
+import fs from 'fs';
+
+const privateKeyArray = JSON.parse(
+  fs.readFileSync('/path/to/.config/solana/id.json', 'utf8').trim()
+);
+const wallet = Keypair.fromSecretKey(new Uint8Array(privateKeyArray));
+```
+
+## What is next?
+
+With your environment configured, move on to [Development Basics](/get-started/development-basics) to learn how accounts, programs, transactions, priority fees, and compute units work on Solana.

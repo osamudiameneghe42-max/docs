@@ -1,20 +1,89 @@
 ---
-title: "Introduction"
-description: "Welcome to your project"
+title: "ECT Developer Docs"
+description: "Build with ECT, the native coin of the Earth Cash blockchain."
+sidebarTitle: "Welcome to ECT"
 ---
 
-Write a short description of your product here. What it does, who it's for, and what they can accomplish with it.
+ECT is the native coin of Earth Cash, a public EVM blockchain (chain ID `900001`). These docs help developers find official ECT details and integrate ECT into wallets, apps, trading tools, and AI agents.
 
-<Tip>
-  Ready to make this your own? Start by editing this page. Update your `docs.json` file to customize your site. Then fill out the [Quickstart](/quickstart) page.
-</Tip>
+<Card title="ECT Token details" icon="coins" horizontal href="/get-started/ect-token">
+  Network details, supply, the BNB Smart Chain token, and official links.
+</Card>
 
-<Card title="Quickstart" icon="rocket" href="/quickstart">
-  This card links to the quickstart page in your project.
-</Card>
-<Card title="Components" icon="puzzle-piece" href="https://mintlify.com/docs/components">
-  Add cards, callouts, steps, tabs, and more to design and structure your pages.
-</Card>
-<Card title="Settings" icon="gear" href="https://mintlify.com/docs/organize/settings">
-  Set your site name, branding, and navigation in the `docs.json` file.
-</Card>
+## Start here
+
+<Columns cols={3}>
+  <Card title="ECT Token" icon="coins" href="/get-started/ect-token">
+    Official contract addresses and links. Always verify addresses here before sending funds.
+  </Card>
+
+  <Card title="Environment Setup" icon="wrench" href="/get-started/environment-setup">
+    Install libraries, connect to an RPC, and set up a development wallet.
+  </Card>
+
+  <Card title="Development Basics" icon="book-open" href="/get-started/development-basics">
+    Accounts, transactions, priority fees, compute units, and slippage.
+  </Card>
+</Columns>
+
+## Build with ECT on Solana
+
+ECT does not have a Solana mint yet. Once one is published on the [ECT Token](/get-started/ect-token) page, you can use Jupiter's public APIs below to swap, price, and look up ECT by passing that mint address.
+
+<Columns cols={3}>
+  <Card title="Swap" icon="arrow-right-left" href="/swap">
+    Swap ECT to and from other tokens with managed execution (/order) or raw instructions (/build).
+  </Card>
+
+  <Card title="Tokens" icon="search" href="/tokens">
+    Look up ECT metadata, verification status, and trading metrics.
+  </Card>
+
+  <Card title="Price" icon="dollar-sign" href="/price">
+    Get the USD price of ECT alongside up to 49 other tokens per request.
+  </Card>
+
+  <Card title="Lend" icon="landmark" href="/lend">
+    Earn yield on deposits, borrow against collateral, and execute flashloans.
+  </Card>
+
+  <Card title={"LO & DCA"} icon="clock" href="/trigger">
+    Limit orders and dollar-cost averaging for supported tokens.
+  </Card>
+
+  <Card title="Prediction" icon="trending-up" href="/prediction">
+    Binary prediction markets for real-world events.
+  </Card>
+</Columns>
+
+<Note>
+  Swap, Tokens, Price, Lend, LO & DCA, and Prediction are provided by Jupiter at `api.jup.ag`. Get an API key from the [API keys](/portal/api-keys) guide, or use keyless access while prototyping.
+</Note>
+
+## AI
+
+<Columns cols={3}>
+  <Card title="AI overview" icon="bot" href="/ai">
+    How AI agents connect to these APIs.
+  </Card>
+
+  <Card title="MCP" icon="plug" href="/ai/mcp">
+    Query docs from any AI editor through the Model Context Protocol.
+  </Card>
+
+  <Card title="llms.txt" icon="file-text" href="/ai/llms-txt">
+    LLM-optimised documentation index.
+  </Card>
+</Columns>
+
+## Community
+
+<Columns cols={2}>
+  <Card title="Website" icon="globe" href="https://earthchain.xyz">
+    The official Earth Cash website.
+  </Card>
+
+  <Card title="Official links" icon="link" href="/get-started/ect-token#official-links">
+    X, Telegram, and Discord links for ECT.
+  </Card>
+</Columns>

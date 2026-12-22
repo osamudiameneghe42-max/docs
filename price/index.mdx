@@ -1,0 +1,127 @@
+---
+title: "Solana Price API"
+description: "Get current USD prices for up to 50 Solana tokens in a single request, derived from onchain swaps."
+sidebarTitle: "Overview"
+---
+
+Jupiter's Solana Price API is a REST endpoint at `https://api.jup.ag/price/v3` that returns the current USD price of up to 50 Solana tokens. Prices come from the last onchain swap of each token, anchored on a small set of oracle-priced tokens such as SOL, and pass liquidity, holder, and trading-activity heuristics before they are returned.
+
+Each price carries the Solana `blockId` it was computed at, the token `decimals`, and the 24-hour change. The API answers without a key for testing, and one API key covers every Jupiter API.
+
+## Quick start
+
+Get the price of SOL. No API key is needed:
+
+```bash Request
+curl "https://api.jup.ag/price/v3?ids=So11111111111111111111111111111111111111112"
+```
+
+```json Response
+{
+  "So11111111111111111111111111111111111111112": {
+    "usdPrice": 117.940701034589,
+    "blockId": 454185009,
+    "decimals": 9,
+    "priceChange24h": -1.281584448758467,
+    "liquidity": 981211365.6060404,
+    "createdAt": "2024-06-05T08:55:25.527Z"
+  }
+}
+```
+
+Comma-separate up to 50 mint addresses in `ids` to price several tokens in one request:
+
+```js JavaScript
+const price = await (
+  await fetch(
+    'https://api.jup.ag/price/v3?ids=So11111111111111111111111111111111111111112,JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+    {
+      headers: {
+        'x-api-key': 'your-api-key',
+      },
+    }
+  )
+).json();
+console.log(JSON.stringify(price, null, 2));
+```
+
+<Tip>
+  Keyless requests are limited to 0.5 requests per second. For production, pass an API key in the `x-api-key` header. See [Rate Limits](/portal/rate-limits).
+</Tip>
+
+## Where price data comes from
+
+Price API V3 prices tokens by using the **last swapped price** across all transactions. The swaps are priced by working outwards from a small set of reliable tokens whose price we get from external oracle sources.
+
+Before a price is returned, the token passes heuristics on asset origin and launch method, market liquidity, market behaviour patterns, holder distribution, trading activity, and [Organic Score](/tokens#organic-score). This eliminates outliers and protects against wash trading and circular swaps.
+
+<Warning>
+  You may find that many tokens do not return a price. This happens when the heuristics flag the price as unreliable or the token has not traded recently. The token is omitted from the response rather than returned with a manipulated value.
+</Warning>
+
+## Price response
+
+Here are the fields in a price response:
+
+- `usdPrice` -- the current USD price.
+- `decimals` -- helpful for displaying price information in a UI.
+- `blockId` -- the Solana block at which the price was computed; compare it with the current slot to judge recency.
+- `priceChange24h` -- the 24-hour price change as a percentage (for example, `1.29` means +1.29%, `-3.47` means -3.47%), not a 0-1 fraction.
+- `liquidity` -- total liquidity in USD across all pools.
+- `createdAt` -- when the token was created (a fixed date for tokens that predate the API).
+
+## Limitations
+
+**Query limits**
+
+- You can query up to 50 `ids` at once.
+
+**Missing prices**
+
+Tokens without a reliable price are **omitted entirely** from the response. The mint has no key in the returned object, rather than a key with a `null` value. To find which of your requested mints were dropped, compare your requested `ids` against the keys that were returned.
+
+A token is typically omitted when it has not been traded in the last 7 days, or when the heuristics flag the price as unreliable. Cross-reference a token's `audit.isSus` field in the [Token API](/tokens) for additional context.
+
+## Common use cases
+
+<Columns cols={2}>
+  <Card title="Wallets and portfolio trackers" href="https://developers.jup.ag/docs/guides/how-to-get-token-price">
+    Price a wallet's holdings in one request of up to 50 mints, and use `decimals` to convert raw balances into USD values.
+  </Card>
+
+  <Card title="Token pages and analytics" href="/tokens">
+    Combine `usdPrice`, `priceChange24h`, and `liquidity` with metadata, holder count, and Organic Score from the Token API.
+  </Card>
+
+  <Card title="Trading applications" href="/swap">
+    Show a reference price before a trade, then get the executable quote and transaction from the Swap API.
+  </Card>
+
+  <Card title="AI agents and scripts" href="/ai/cli">
+    Keyless calls for prototyping, the Jupiter CLI for the terminal, and a Markdown version of this page at `.md` for agents.
+  </Card>
+</Columns>
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="How does the Solana Price API filter out price manipulation and wash trading?">
+    Every price starts from the last onchain swap, priced outwards from oracle-anchored tokens such as SOL. Before it is returned, the token passes heuristics on asset origin, liquidity, market behaviour, holder distribution, trading activity, and Organic Score. Wash trading and circular swaps show up in those signals. A token whose price looks unreliable is omitted from the response.
+  </Accordion>
+
+  <Accordion title="What query parameters does the /price/v3 endpoint accept?">
+    One parameter: `ids`, a comma-separated list of up to 50 token mint addresses. The optional `x-api-key` header raises the rate limit above the keyless 0.5 requests per second. There is no parameter for currency, interval, or historical data.
+  </Accordion>
+
+  <Accordion title="What is the difference between a token price and a swap quote?">
+    A price is a reference value: the USD value of one token derived from its last swap and the reliability heuristics, with no amount attached. A swap quote is executable: the Swap API returns the exact output amount for a given input amount, route, and moment, including price impact and fees. Use the Price API to display values and the Swap API to trade.
+  </Accordion>
+
+  <Accordion title="Does the Price API provide historical prices?">
+    No. `/price/v3` returns the current price and the 24-hour change (`priceChange24h`) only. For a price at a past block, record `usdPrice` and `blockId` yourself at the time you need them.
+  </Accordion>
+
+  <Accordion title="Why is a token missing from the response?">
+    The response contains a key for each mint that has a reliable price, and nothing for the others. A token is typically dropped when it has not traded in the last 7 days or when the heuristics flag its price as unreliable. Compare your requested `ids` with the returned keys to find the missing ones.
+  </Accordion>
+</AccordionGroup>

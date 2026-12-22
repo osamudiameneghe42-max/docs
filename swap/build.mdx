@@ -1,0 +1,368 @@
+---
+title: "Build"
+description: "Raw swap instructions with full transaction control via Metis onchain routing."
+---
+
+The Router path uses the `/build` endpoint to return raw swap instructions instead of an assembled transaction. Routing is handled by Metis, Jupiter's onchain routing engine, which finds the best path across Solana DEXes.
+
+You build the transaction yourself, giving you full control to add custom instructions, CPI, or modify any part of the transaction. Once built and signed, submit via your own RPC or use `/submit` to land through Jupiter's transaction infrastructure with SOL tips.
+
+## Router vs Meta-Aggregator
+
+|  | Meta-Aggregator (`/order`) | Router (`/build`) |
+| --- | --- | --- |
+| **Routing** | All engines (Metis, JupiterZ, Dflow, OKX) | Metis only |
+| **Swap fees** | Jupiter platform fee | None |
+| **Transaction landing** | Managed via `/execute` | Self-managed or via `/submit` |
+| **Transaction control** | None | Full |
+| **Compute budget** | Included in transaction | Included as instructions (you can override) |
+
+## Quick start
+
+### Code example
+
+This TypeScript example uses `@solana/web3.js`. It fetches swap instructions, simulates compute units, adds a custom SOL transfer, and submits via `/submit`.
+
+```typescript build-swap.ts
+import {
+  ComputeBudgetProgram,
+  Connection,
+  Keypair,
+  PublicKey,
+  SystemProgram,
+  TransactionInstruction,
+  TransactionMessage,
+  VersionedTransaction,
+  AddressLookupTableAccount,
+} from "@solana/web3.js";
+import bs58 from "bs58";
+
+const API_KEY = process.env.JUPITER_API_KEY;
+const RPC_URL = process.env.RPC_URL;
+if (!API_KEY) throw new Error("Missing JUPITER_API_KEY");
+if (!RPC_URL) throw new Error("Missing RPC_URL");
+
+const connection = new Connection(RPC_URL);
+const signer = Keypair.fromSecretKey(
+  bs58.decode(process.env.BS58_PRIVATE_KEY!),
+);
+
+const COMPUTE_UNIT_LIMIT_MAX = 1_400_000;
+
+type BuildResponse = {
+  inputMint: string;
+  outputMint: string;
+  inAmount: string;
+  outAmount: string;
+  slippageBps: number;
+  routePlan: {
+    percent: number;
+    bps: number;
+    swapInfo: {
+      ammKey: string;
+      label: string;
+      inputMint: string;
+      outputMint: string;
+      inAmount: string;
+      outAmount: string;
+    };
+  }[];
+  computeBudgetInstructions: ApiInstruction[];
+  setupInstructions: ApiInstruction[];
+  swapInstruction: ApiInstruction;
+  cleanupInstruction: ApiInstruction | null;
+  otherInstructions: ApiInstruction[];
+  tipInstruction: ApiInstruction | null;
+  addressesByLookupTableAddress: Record<string, string[]> | null;
+  blockhashWithMetadata: {
+    blockhash: number[];
+    lastValidBlockHeight: number;
+  };
+};
+
+type ApiInstruction = {
+  programId: string;
+  accounts: { pubkey: string; isSigner: boolean; isWritable: boolean }[];
+  data: string;
+};
+
+function toInstruction(ix: ApiInstruction): TransactionInstruction {
+  return new TransactionInstruction({
+    programId: new PublicKey(ix.programId),
+    keys: ix.accounts.map((acc) => ({
+      pubkey: new PublicKey(acc.pubkey),
+      isSigner: acc.isSigner,
+      isWritable: acc.isWritable,
+    })),
+    data: Buffer.from(ix.data, "base64"),
+  });
+}
+
+function transformALTs(
+  raw: Record<string, string[]> | null,
+): AddressLookupTableAccount[] {
+  if (!raw) return [];
+  return Object.entries(raw).map(
+    ([key, addresses]) =>
+      new AddressLookupTableAccount({
+        key: new PublicKey(key),
+        state: {
+          deactivationSlot: BigInt("18446744073709551615"),
+          lastExtendedSlot: 0,
+          lastExtendedSlotStartIndex: 0,
+          addresses: addresses.map((a) => new PublicKey(a)),
+        },
+      }),
+  );
+}
+
+// Step 1: Get swap instructions from /build
+const buildRes = await fetch(
+  "https://api.jup.ag/swap/v2/build?" +
+    new URLSearchParams({
+      inputMint: "So11111111111111111111111111111111111111112",
+      outputMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      amount: "100000000",
+      taker: signer.publicKey.toString(),
+      slippageBps: "100",
+      tipAmount: "1000000", // 0.001 SOL tip for /submit
+    }),
+  { headers: { "x-api-key": API_KEY } },
+);
+if (!buildRes.ok) {
+  console.error(`/build failed: ${buildRes.status}`);
+  process.exit(1);
+}
+const build: BuildResponse = await buildRes.json();
+
+// Step 2: Collect instructions and add a custom transfer
+const RECIPIENT = new PublicKey("YOUR_RECIPIENT_ADDRESS");
+const transferIx = SystemProgram.transfer({
+  fromPubkey: signer.publicKey,
+  toPubkey: RECIPIENT,
+  lamports: 1_000_000, // 0.001 SOL
+});
+
+const instructions = [
+  ...build.setupInstructions.map(toInstruction),
+  toInstruction(build.swapInstruction),
+  transferIx, // Your custom instruction
+  ...(build.cleanupInstruction
+    ? [toInstruction(build.cleanupInstruction)]
+    : []),
+  ...build.otherInstructions.map(toInstruction),
+  ...(build.tipInstruction
+    ? [toInstruction(build.tipInstruction)]
+    : []),
+];
+
+// Step 3: Resolve ALTs and blockhash (from /build response, no RPC needed)
+const addressLookupTableAccounts = transformALTs(
+  build.addressesByLookupTableAddress,
+);
+
+const { blockhash: blockhashArray, lastValidBlockHeight } =
+  build.blockhashWithMetadata;
+const recentBlockhash = bs58.encode(Buffer.from(blockhashArray));
+
+// Step 4: Simulate with max CU limit to estimate actual usage
+const simulationMessage = new TransactionMessage({
+  payerKey: signer.publicKey,
+  recentBlockhash,
+  instructions: [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: COMPUTE_UNIT_LIMIT_MAX }),
+    ...instructions,
+  ],
+}).compileToV0Message(addressLookupTableAccounts);
+
+const simulationTx = new VersionedTransaction(simulationMessage);
+const simulationResult = await connection.simulateTransaction(simulationTx, {
+  replaceRecentBlockhash: true,
+});
+
+if (simulationResult.value.err) {
+  console.error("Simulation failed:", simulationResult.value.err);
+}
+
+const estimatedCUL = simulationResult.value.unitsConsumed
+  ? Math.min(
+      Math.ceil(simulationResult.value.unitsConsumed * 1.2),
+      COMPUTE_UNIT_LIMIT_MAX,
+    )
+  : COMPUTE_UNIT_LIMIT_MAX;
+
+// Step 5: Build final transaction with estimated CU limit + CU price from response
+const finalMessage = new TransactionMessage({
+  payerKey: signer.publicKey,
+  recentBlockhash,
+  instructions: [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: estimatedCUL }),
+    ...build.computeBudgetInstructions.map(toInstruction),
+    ...instructions,
+  ],
+}).compileToV0Message(addressLookupTableAccounts);
+
+// Step 6: Sign and submit via /submit
+const transaction = new VersionedTransaction(finalMessage);
+transaction.sign([signer]);
+
+const submitRes = await fetch("https://api.jup.ag/tx/v1/submit", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "x-api-key": API_KEY,
+  },
+  body: JSON.stringify({
+    signedTransaction: Buffer.from(transaction.serialize()).toString("base64"),
+  }),
+});
+
+const { signature } = await submitRes.json();
+console.log("Submitted:", `https://solscan.io/tx/${signature}`);
+
+// Step 7: Confirm the transaction landed
+const confirmation = await connection.confirmTransaction(
+  { signature, blockhash: recentBlockhash, lastValidBlockHeight },
+  "confirmed",
+);
+
+if (confirmation.value.err) {
+  console.error("Transaction failed:", confirmation.value.err);
+  process.exit(1);
+}
+
+console.log("Confirmed:", signature);
+```
+
+## How it works
+
+### 1. Call `/build`
+
+`GET /build` returns a quote and all the instructions you need to build a swap transaction.
+
+**Required parameters:**
+
+<ParamField query="inputMint" type="string" required>
+  Mint address of the token you are selling.
+</ParamField>
+
+<ParamField query="outputMint" type="string" required>
+  Mint address of the token you are buying.
+</ParamField>
+
+<ParamField query="amount" type="string" required>
+  Amount in the smallest unit of the input token.
+</ParamField>
+
+<ParamField query="taker" type="string" required>
+  Your wallet address.
+</ParamField>
+
+**Key response fields:**
+
+<ResponseField name="setupInstructions" type="ApiInstruction[]">
+  Pre-swap setup (for example, ATA creation).
+</ResponseField>
+
+<ResponseField name="swapInstruction" type="ApiInstruction" required>
+  The main swap instruction.
+</ResponseField>
+
+<ResponseField name="cleanupInstruction" type="ApiInstruction | null">
+  Post-swap cleanup, if needed.
+</ResponseField>
+
+<ResponseField name="computeBudgetInstructions" type="ApiInstruction[]">
+  Compute unit price instruction. Empty when `transactionVersion` is `"1"`.
+</ResponseField>
+
+<ResponseField name="addressesByLookupTableAddress" type="object | null">
+  Address lookup tables for v0 transactions. Empty object when `transactionVersion` is `"1"`.
+</ResponseField>
+
+<ResponseField name="blockhashWithMetadata" type="object" required>
+  Recent blockhash and expiry height.
+</ResponseField>
+
+Each instruction follows this shape:
+
+```typescript
+{
+  programId: string;
+  accounts: [
+    {
+      pubkey: string;
+      isWritable: boolean;
+      isSigner: boolean;
+    }
+  ];
+  data: string; // base64
+}
+```
+
+### 2. Add your own instructions
+
+Insert custom instructions alongside the swap instructions:
+
+- SOL transfer (tip or payment)
+- Memo instruction
+- Create or close token accounts
+- Custom program CPI
+
+### 3. Simulate compute unit limit
+
+The `/build` response includes `computeBudgetInstructions` with the compute unit price but **not** the compute unit limit. You need to simulate the transaction to determine the correct limit.
+
+Why: integrators using `/build` typically add their own instructions, so the CU usage differs from the base swap. Simulate with max CU limit, then rebuild with 1.2x the simulated value (capped at 1,400,000).
+
+### 4. Build the transaction
+
+By default `/build` returns v0 instructions with address lookup tables. Pass `transactionVersion=1` to build a Solana v1 transaction instead. v1 raises the size limit to 4096 bytes and inlines accounts without lookup tables. Build v1 with a v1-capable SDK (`@solana/kit` v8 or later).
+
+### 5. Sign and send
+
+Sign the transaction with your wallet and send via your own RPC, or use `/submit` to land through Jupiter's infrastructure with SOL tips.
+
+<Note>
+  `/build` transactions cannot use `/execute`. `/build` does not have the required `requestId`, and `/execute` validates the transaction to prevent changes.
+</Note>
+
+## Optional parameters
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `slippageBps` | 50 | Slippage tolerance in basis points, or `"rtse"` for RTSE |
+| `tipAmount` | - | SOL tip in lamports for `/submit` |
+| `computeUnitPricePercentile` | - | Priority fee percentile: `"medium"`, `"high"`, `"veryHigh"`, or integer 0-10000 |
+| `mode` | (default) | `"fast"` for reduced latency routing (beta) |
+| `maxAccounts` | 64 | Maximum accounts for the swap route (1-64) |
+| `platformFeeBps` | 0 | Integrator platform fee in bps (requires `feeAccount`) |
+| `feeAccount` | - | Token account to collect platform fees |
+| `payer` | public key | Account that pays transaction fees and rent |
+| `wrapAndUnwrapSol` | true | Whether to wrap/unwrap SOL automatically |
+| `dexes` | (all) | Restrict routing to specific DEXes |
+| `excludeDexes` | (none) | Exclude specific DEXes from routing |
+| `transactionVersion` | `"0"` | `"0"` or `"1"` |
+
+For the full parameter reference, see the [API reference](https://developers.jup.ag/docs/api-reference/swap/build.md).
+
+## Fees
+
+Jupiter does not charge swap fees on `/build`. The only fee mechanism is integrator platform fees via `platformFeeBps` and `feeAccount`:
+
+```typescript
+const params = new URLSearchParams({
+  inputMint: "So11111111111111111111111111111111111111112",
+  outputMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  amount: "1000000000",
+  taker: walletAddress,
+  platformFeeBps: "50",          // 0.5%
+  feeAccount: "YOUR_FEE_TOKEN_ACCOUNT",
+});
+```
+
+## Related
+
+- [Transaction Submission](https://developers.jup.ag/docs/transaction/submit.md) for landing via Jupiter's infrastructure
+- [Swap Overview](/swap) for the Meta-Aggregator path
+- [Rate Limits](/portal/rate-limits) for request limits

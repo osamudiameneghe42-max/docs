@@ -1,0 +1,313 @@
+---
+title: "Order & Execute"
+description: "Best price across all routers with managed transaction landing via Jupiter's Meta-Aggregator."
+---
+
+The Meta-Aggregator is the recommended way to swap on Jupiter. All routing engines compete for the best price (Metis, JupiterZ RFQ, Dflow, OKX), and Jupiter handles transaction landing for you via `/order` and `/execute`.
+
+## Quick start
+
+Three steps: get an order, sign it, execute it.
+
+<Steps>
+  <Step title="Get an order">
+    Call `GET /swap/v2/order` with your swap details and wallet address as `taker`.
+  </Step>
+  <Step title="Sign the transaction">
+    The `/order` response includes a base64-encoded transaction. Sign it with your wallet.
+  </Step>
+  <Step title="Execute the transaction">
+    POST the signed transaction and `requestId` to `/execute`. Jupiter lands it for you.
+  </Step>
+</Steps>
+
+## Code example
+
+This TypeScript example uses `@solana/web3.js`. Replace the private key and API key with your own.
+
+```typescript order-and-execute.ts
+import { Keypair, VersionedTransaction } from "@solana/web3.js";
+import bs58 from "bs58";
+
+const API_KEY = process.env.JUPITER_API_KEY;
+if (!API_KEY) throw new Error("Missing JUPITER_API_KEY");
+const BASE_URL = "https://api.jup.ag/swap/v2";
+
+const signer = Keypair.fromSecretKey(
+  bs58.decode(process.env.BS58_PRIVATE_KEY!),
+);
+
+type OrderResponse = {
+  transaction: string | null;
+  requestId: string;
+  outAmount: string;
+  router: string;
+  mode: string;
+  feeBps: number;
+  feeMint: string;
+  errorCode?: number;
+  errorMessage?: string;
+};
+
+type ExecuteResponse = {
+  status: "Success" | "Failed";
+  signature: string;
+  code: number;
+  totalInputAmount: string;
+  totalOutputAmount: string;
+  inputAmountResult: string;
+  outputAmountResult: string;
+  error?: string;
+};
+
+// Step 1: get an order
+const orderRes = await fetch(
+  `${BASE_URL}/order?` +
+    new URLSearchParams({
+      inputMint: "So11111111111111111111111111111111111111112", // SOL
+      outputMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+      amount: "100000000", // 0.1 SOL
+      taker: signer.publicKey.toString(),
+    }),
+  { headers: { "x-api-key": API_KEY } },
+);
+if (!orderRes.ok) {
+  console.error(`/order failed: ${orderRes.status}`);
+  process.exit(1);
+}
+const order: OrderResponse = await orderRes.json();
+
+if (!order.transaction) {
+  console.error("No transaction in order:", order.errorMessage);
+  process.exit(1);
+}
+
+// Step 2: sign the transaction
+const transaction = VersionedTransaction.deserialize(
+  Buffer.from(order.transaction, "base64"),
+);
+transaction.sign([signer]);
+
+const signedTransaction = Buffer.from(transaction.serialize()).toString("base64");
+
+// Step 3: execute
+const executeRes = await fetch(`${BASE_URL}/execute`, {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "x-api-key": API_KEY,
+  },
+  body: JSON.stringify({
+    signedTransaction,
+    requestId: order.requestId,
+  }),
+});
+if (!executeRes.ok) {
+  console.error(`/execute failed: ${executeRes.status}`);
+  process.exit(1);
+}
+const result: ExecuteResponse = await executeRes.json();
+
+console.log(`https://solscan.io/tx/${result.signature}`);
+console.log(result.status === "Success" ? "Success" : "Failed", result);
+```
+
+## How it works
+
+### 1. Get an order
+
+`GET /order` returns a quote and an assembled transaction in a single call. All routers compete for the best price.
+
+**Required parameters:**
+
+<ParamField query="inputMint" type="string" required>
+  Mint address of the token you are selling.
+</ParamField>
+
+<ParamField query="outputMint" type="string" required>
+  Mint address of the token you are buying.
+</ParamField>
+
+<ParamField query="amount" type="string" required>
+  Amount in the smallest unit of the input token.
+</ParamField>
+
+<ParamField query="taker" type="string">
+  Your wallet address. Required to receive an assembled transaction. Without `taker`, you get a quote but no transaction.
+</ParamField>
+
+To accept a Solana v1 transaction, pass `maxSupportedTransactionVersion=1`. This is a ceiling, not a force: you get v1 only when Metis wins the route and the order is not gasless. Read `transactionVersion` in the response to know which version you received.
+
+**Key response fields:**
+
+<ResponseField name="transaction" type="string | null">
+  Base64-encoded transaction. Null if `taker` is not set. Empty string if the router could quote a price but could not build a transaction (check `errorCode`).
+</ResponseField>
+
+<ResponseField name="requestId" type="string" required>
+  Pass this to `/execute`.
+</ResponseField>
+
+<ResponseField name="outAmount" type="string">
+  Expected output amount before slippage.
+</ResponseField>
+
+<ResponseField name="router" type="string">
+  Which router won the quote (`metis`, `jupiterz`, `dflow`, `okx`).
+</ResponseField>
+
+<ResponseField name="transactionVersion" type="number">
+  `0` or `1`. With `maxSupportedTransactionVersion=1` this is `1` only when Metis wins and the order is not gasless.
+</ResponseField>
+
+<ResponseField name="errorCode" type="number">
+  Present when `transaction` is `""`. Match on `router` + `errorCode`. See the error code table below.
+</ResponseField>
+
+<Note>
+  Sign and submit the transaction as soon as you receive it. Aggregator routes expire at `lastValidBlockHeight`; RFQ routes expire at `expireAt`. Prices can move even within the validity window, causing the transaction to fail due to slippage.
+</Note>
+
+### 2. Sign the transaction
+
+The transaction returned by `/order` is unsigned. Sign it with your wallet. Use partial signing when JupiterZ routing is included, because the market maker adds its signature during `/execute`.
+
+### 3. Execute the transaction
+
+`POST /execute` takes the signed transaction and the `requestId` from the order response.
+
+<Tip>
+  `/execute` has its own dedicated rate limit bucket (keyless 20 RPS, free 50, paid 100), separate from your general API limit. See [Rate Limits](/portal/rate-limits).
+</Tip>
+
+Jupiter handles optimized priority fees, confirmation polling, and accelerated transaction sending across multiple RPC providers.
+
+**Request body:**
+
+<ParamField body="signedTransaction" type="string" required>
+  Base64-encoded signed transaction.
+</ParamField>
+
+<ParamField body="requestId" type="string" required>
+  The `requestId` from the `/order` response.
+</ParamField>
+
+<ParamField body="lastValidBlockHeight" type="string">
+  Block height for nonce validation (optional).
+</ParamField>
+
+**Key response fields:**
+
+<ResponseField name="status" type="string">
+  `"Success"` or `"Failed"`.
+</ResponseField>
+
+<ResponseField name="signature" type="string">
+  Transaction signature (present on both success and some failures).
+</ResponseField>
+
+<ResponseField name="code" type="number">
+  Error code. `0` = success. See the error code table below.
+</ResponseField>
+
+<ResponseField name="totalInputAmount" type="string">
+  Total input token amount deducted from the user's wallet, including the fee if `feeMint` is the input mint.
+</ResponseField>
+
+<ResponseField name="totalOutputAmount" type="string">
+  Final output token amount reflected in the user's wallet, after any fee collected in the output mint.
+</ResponseField>
+
+## Error codes
+
+### /order error codes
+
+When `/order` returns `transaction: ""`, match on `router` + `errorCode`:
+
+**Aggregator routers** (`metis`, `dflow`, `okx`):
+
+| errorCode | Meaning |
+| --- | --- |
+| 1 | Insufficient funds |
+| 2 | Insufficient SOL for gas |
+| 3 | Swap below minimum for gasless |
+
+**JupiterZ router** (`jupiterz`):
+
+| errorCode | Meaning |
+| --- | --- |
+| 1 | Insufficient balance to fund the swap |
+| 2 | Missing associated token account |
+| 3 | Quote could not be built into a transaction |
+
+### /execute error codes
+
+| Code | Category | Meaning |
+| --- | --- | --- |
+| `0` | Success | Transaction confirmed |
+| `-1` | Execute | Missing cached order |
+| `-2` | Execute | Invalid signed transaction |
+| `-3` | Execute | Invalid message bytes |
+| `-1000` | Aggregator | Failed to land |
+| `-1001` | Aggregator | Unknown error |
+| `-1002` | Aggregator | Invalid transaction |
+| `-1003` | Aggregator | Transaction not fully signed |
+| `-1004` | Aggregator | Invalid block height |
+| `-1005` | Aggregator | Transaction expired before it landed |
+| `-2000` | RFQ | Failed to land |
+| `-2001` | RFQ | Unknown error |
+| `-2002` | RFQ | Invalid payload |
+| `-2003` | RFQ | Quote expired |
+| `-2004` | RFQ | Swap rejected |
+
+## Routing impact matrix
+
+Adding optional parameters to `/order` can restrict which routers are eligible:
+
+| Parameter | Metis | JupiterZ (RFQ) | Dflow | OKX |
+| --- | --- | --- | --- | --- |
+| (no optional params) | Yes | Yes | Yes | Yes |
+| `receiver` | Yes | Yes | No | No |
+| `referralAccount` & `referralFee` | Yes | Yes | Yes | Yes |
+| `payer` (integrator gasless) | Yes | Yes | No | No |
+| `excludeRouters: jupiterz` | Yes | No | Yes | Yes |
+
+## Fees
+
+### Jupiter platform fee
+
+Jupiter charges a platform fee on `/order` swaps. The `platformFee` field in the response shows the fee amount and rate.
+
+#### Fee breakdown
+
+| Token pair | Fee (bps) |
+| --- | --- |
+| Buying Jupiter tokens (SOL/stables to JUP/JLP/jupSOL) | 0 |
+| Pegged assets (LST-LST, stable-stable) | 0 |
+| SOL to stablecoin | 2 |
+| Liquid staking token to stablecoin | 5 |
+| Everything else | 10 |
+| New tokens (within 24 hours) | 50 |
+
+### Referral fees
+
+Use the Jupiter Referral Program to earn fees on `/order` swaps. Jupiter takes 20% of your integrator fee (no separate platform fee when referral is active). The fee range is 50 to 255 bps.
+
+Pass `referralAccount` and `referralFee` to `/order`:
+
+```typescript
+const params = new URLSearchParams({
+  inputMint: "So11111111111111111111111111111111111111112",
+  outputMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  amount: "1000000000",
+  taker: walletAddress,
+  referralAccount: "YOUR_REFERRAL_ACCOUNT",
+  referralFee: "50", // 50 bps = 0.5%
+});
+```
+
+## Related
+
+- [Portal](/portal/api-keys) for API key setup
+- [Rate Limits](/portal/rate-limits) for request limits
+- [Build](/swap/build) for raw swap instructions

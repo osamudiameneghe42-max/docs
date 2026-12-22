@@ -1,0 +1,135 @@
+---
+title: "Jupiter Lend"
+description: "Earn yield on deposits and borrow against collateral on Solana with Jupiter Lend."
+sidebarTitle: "Overview"
+---
+
+Jupiter Lend gives you access to Earn (deposit-and-earn) and Borrow (collateralised borrowing) on Solana. Deposit into Earn vaults to earn yield, or use assets as collateral in Borrow markets to take out loans. The SDK and API provide deposits, withdrawals, borrows, and repayments as ready-made transactions or as raw instructions for CPI and custom flows.
+
+## Integrate Jupiter Earn and Borrow
+
+<Columns cols={2}>
+  <Card title="TypeScript SDK" href="https://www.npmjs.com/package/@jup-ag/lend">
+    Compose on-chain flows for Jupiter Earn and Borrow. The SDK returns raw instructions so you can build transactions, sign, send, or use them in CPI and custom flows.
+  </Card>
+
+  <Card title="REST API" href="https://developers.jup.ag/docs/api-reference/lend/earn">
+    REST API for Earn (deposit, withdraw, mint, redeem) and Borrow (operate, operate-instructions) as unsigned base64 transactions or raw instructions, plus read endpoints for tokens, vaults, and user positions.
+  </Card>
+</Columns>
+
+## Jupiter Lend products
+
+<Columns cols={2}>
+  <Card title="Jupiter Earn vaults" href="https://developers.jup.ag/docs/lend/earn.md">
+    Deposit assets into Jupiter Earn vaults and generate yield.
+  </Card>
+
+  <Card title="Borrow markets" href="https://developers.jup.ag/docs/lend/borrow.md">
+    Borrow assets against collateral in Jupiter markets.
+  </Card>
+
+  <Card title="Lend Referral" href="https://developers.jup.ag/docs/lend/referral.md">
+    Offer Earn yield under your own token and take a fee on your users' yield.
+  </Card>
+</Columns>
+
+## Advanced integration
+
+<Columns cols={2}>
+  <Card title="Flashloans" href="https://developers.jup.ag/docs/lend/flashloan.md">
+    Borrow and repay within a single transaction with zero fees and no collateral.
+  </Card>
+
+  <Card title="Advanced Recipes" href="https://developers.jup.ag/docs/lend/advanced.md">
+    Multiply, unwind, vault swap, and other composite flows using flashloans.
+  </Card>
+
+  <Card title="CPI Integration" href="https://developers.jup.ag/docs/lend/earn/cpi.md">
+    Call Jupiter Lend directly from your on-chain Solana program.
+  </Card>
+</Columns>
+
+## Getting started
+
+### 1. Install dependencies
+
+Add the Jupiter Lend TypeScript SDK and Solana web3.js to your dependencies.
+
+```bash
+npm i @jup-ag/lend @solana/web3.js
+```
+
+<Note>
+  Jupiter Lend SDK is built on top of `@solana/web3.js` for RPC communication and transaction construction.
+</Note>
+
+### 2. Set up the RPC
+
+```typescript
+import { Connection } from "@solana/web3.js";
+
+const connection = new Connection(
+  "https://api.mainnet-beta.solana.com",
+  {
+    commitment: "confirmed",
+  }
+);
+```
+
+<Note>
+  Public RPC endpoints are rate-limited and not recommended for production use. Use a dedicated RPC provider such as [Helius](https://www.helius.dev), [Triton](https://triton.one), or [Alchemy](https://www.alchemy.com/solana) for improved reliability and performance.
+</Note>
+
+### 3. Create or import a wallet
+
+Choose a method to create or import a wallet for signing transactions.
+
+<AccordionGroup>
+  <Accordion title="Create wallet with Solana CLI">
+    ```bash
+    solana-keygen new -o wallet.json
+    ```
+  </Accordion>
+
+  <Accordion title="Generate keypair programmatically">
+    ```typescript
+    import { Keypair } from "@solana/web3.js";
+    
+    const keypair = Keypair.generate();
+    console.log("Public Key:", keypair.publicKey.toBase58());
+    ```
+  </Accordion>
+
+  <Accordion title="Load wallet from local keypair file">
+    ```typescript
+    import { Keypair } from "@solana/web3.js";
+    import fs from "fs";
+    import path from "path";
+    
+    function loadKeypair(filePath: string): Keypair {
+      const resolvedPath = path.resolve(filePath);
+      const secret = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
+      return Keypair.fromSecretKey(new Uint8Array(secret));
+    }
+    
+    const userKeypair = loadKeypair("/path/to/wallet.json");
+    console.log("Public Key:", userKeypair.publicKey.toBase58());
+    ```
+  </Accordion>
+
+  <Accordion title="Import private key">
+    ```typescript
+    import { Keypair } from "@solana/web3.js";
+    import bs58 from "bs58";
+    
+    const privateKey = "YOUR_BASE58_PRIVATE_KEY";
+    const userKeypair = Keypair.fromSecretKey(bs58.decode(privateKey));
+    console.log("Public Key:", userKeypair.publicKey.toBase58());
+    ```
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+  Never expose or commit private keys to version control. Use secure key management in production environments.
+</Warning>
